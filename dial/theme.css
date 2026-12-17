@@ -1,0 +1,634 @@
+/* Dial 2.0 — a rotary command instrument for Kando (engine v1, Kando 3.x).             */
+/* SPDX-FileCopyrightText: 2026 dolutattoo <https://github.com/dolutattoo> */
+/* SPDX-License-Identifier: CC0-1.0 */
+/*                                                                                       */
+/* Engine features used here:                                                            */
+/*   --pointer-angle        continuous pointer direction  -> the knob's needle            */
+/*   --hover-angle          snapped direction of the hovered item -> the detent arc       */
+/*   --angle-diff           per-item distance to the pointer -> magnetic pull, tick glow  */
+/*   --start/--end-angle    per-item wedge -> the lit sector                              */
+/*   --parent-*-angle       wedge of the way back -> the back tab outside the rim         */
+/*   keyframes              replay each time a node becomes active -> spring entrances    */
+
+/* Motion -------------------------------------------------------------------------------- */
+
+/* Damped springs, sampled into linear() easings.
+   soft: 8% overshoot. pop: 23% overshoot. snap: stiffer, 13% overshoot. */
+#kando-menu {
+  --spring-soft: linear(0, 0.046, 0.159, 0.307, 0.465, 0.618, 0.752, 0.863, 0.95, 1.012, 1.052, 1.074, 1.083, 1.082, 1.074, 1.062, 1.049, 1.036, 1.024, 1.014, 1.006, 1, 0.997, 0.994, 0.993, 0.993, 0.994, 0.994, 0.996, 0.997, 0.998, 0.999, 0.999, 1);
+  --spring-pop: linear(0, 0.063, 0.22, 0.428, 0.648, 0.851, 1.016, 1.135, 1.206, 1.233, 1.225, 1.192, 1.145, 1.094, 1.045, 1.004, 0.974, 0.955, 0.946, 0.946, 0.953, 0.963, 0.975, 0.987, 0.997, 1.005, 1.01, 1.012, 1.013, 1.011, 1.009, 1.006, 1.004, 1.001, 0.999, 0.998, 0.997, 0.997, 0.998, 1);
+  --spring-snap: linear(0, 0.085, 0.281, 0.513, 0.731, 0.906, 1.028, 1.097, 1.125, 1.122, 1.101, 1.072, 1.043, 1.019, 1.001, 0.99, 0.985, 0.984, 0.986, 0.99, 0.993, 0.997, 0.999, 1.001, 1.002, 1.002, 1.002, 1.001, 1);
+}
+
+@property --rail-sweep {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 360deg;
+}
+
+@keyframes dial-in {
+  from { opacity: 0; transform: scale(0.84); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+@keyframes rail-draw {
+  from { --rail-sweep: 0deg; }
+  to   { --rail-sweep: 360deg; }
+}
+
+@keyframes item-in {
+  from { opacity: 0; transform: scale(0.35); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+@keyframes label-in {
+  from { opacity: 0; transform: translateY(-5px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes tick-in {
+  from { opacity: 0; scale: 0.2; }
+  to   { opacity: 1; scale: 1; }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes ripple {
+  from { opacity: 0.55; transform: scale(1); }
+  to   { opacity: 0; transform: scale(1.9); }
+}
+
+/* Geometry ------------------------------------------------------------------------------ */
+
+/* Every node knows the size of its own dial (it depends on its number of children). The
+   active node hands its radius down to its children as --ring, which places them. */
+.menu-node {
+  --dial-r: 92px;
+  --rim: calc(var(--dial-r) + 56px);
+  --rail-r: calc(var(--rim) - 9.5px);
+  --knob: min(124px, calc(2 * var(--dial-r) - 72px));
+  transition: transform 340ms var(--spring-soft);
+}
+.menu-node:has(> .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node) { --dial-r: 104px; }
+.menu-node:has(> .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node) { --dial-r: 116px; }
+.menu-node:has(> .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node) { --dial-r: 126px; }
+.menu-node:has(> .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node) { --dial-r: 140px; }
+.menu-node:has(> .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node) { --dial-r: 154px; }
+.menu-node:has(> .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node ~ .menu-node) { --dial-r: 168px; }
+
+.menu-node.active {
+  --ring: var(--dial-r);
+  --ring-rim: var(--rim);
+  z-index: 1;
+  isolation: isolate;
+}
+
+/* Children sit on the ring and lean towards the pointer: --angle-diff is the angular
+   distance between the pointer and the item, updated live by Kando. */
+.menu-node.child {
+  --prox: clamp(0, 1 - var(--angle-diff) / 70, 1);
+  --pull: calc(var(--prox) * var(--prox) * 6px);
+  --dist: calc(var(--ring) + var(--pull));
+  transform: translate(calc(var(--dist) * var(--dir-x)), calc(var(--dist) * var(--dir-y)));
+}
+
+.menu-node.child.hovered {
+  --pull: 8px;
+}
+
+.menu-node.grandchild {
+  transform: translate(calc(20px * var(--dir-x)), calc(20px * var(--dir-y)));
+}
+
+.menu-node.dragged,
+.menu-node:has(> .dragged) > .connector {
+  transition: none;
+}
+
+/* Layers -------------------------------------------------------------------------------- */
+
+.menu-node > .dial-body,
+.menu-node > .dial-sector,
+.menu-node > .dial-mark,
+.menu-node > .dial-needle,
+.menu-node > .dial-back,
+.menu-node > .dial-icon,
+.menu-node > .dial-label,
+.menu-node > .dial-key {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  opacity: 0;
+}
+
+/* Dial surface -------------------------------------------------------------------------- */
+
+.menu-node > .dial-body {
+  z-index: -1;
+  width: calc(2 * var(--rim));
+  height: calc(2 * var(--rim));
+  left: calc(-1 * var(--rim));
+  top: calc(-1 * var(--rim));
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 18%, color-mix(in oklab, var(--edge-light) 55%, transparent), transparent 62%),
+    var(--body-color);
+  border: 1px solid var(--edge-color);
+  box-shadow:
+    0 22px 48px -8px rgb(0 0 0 / 0.30),
+    0 3px 10px rgb(0 0 0 / 0.12),
+    inset 0 1px 0 var(--edge-light),
+    inset 0 -2px 6px rgb(0 0 0 / 0.05);
+}
+
+.menu-node.active > .dial-body {
+  opacity: 1;
+  animation: dial-in 460ms var(--spring-soft) backwards;
+  transition: transform 260ms ease-out;
+}
+
+/* The previous dial expands and fades away behind the new one. */
+.menu-node.parent > .dial-body {
+  opacity: 0;
+  transform: scale(1.1);
+  transition:
+    opacity 240ms ease-out,
+    transform 360ms ease-out;
+}
+
+/* Rail, drawn around the dial when it appears. */
+.menu-node > .dial-body::before {
+  content: '';
+  position: absolute;
+  inset: 9px;
+  border: 1px solid var(--rail-color);
+  border-radius: 50%;
+  mask: conic-gradient(#000 var(--rail-sweep), transparent var(--rail-sweep));
+}
+
+.menu-node.active > .dial-body::before {
+  animation: rail-draw 480ms cubic-bezier(0.3, 0.7, 0.2, 1) 40ms backwards;
+}
+
+/* Knob: a machined disc with fine concentric lines and a soft top light. */
+.menu-node > .dial-body::after {
+  content: '';
+  position: absolute;
+  width: var(--knob);
+  height: var(--knob);
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+  border: 1px solid var(--rail-color);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 22%, color-mix(in oklab, var(--edge-light) 70%, transparent), transparent 58%),
+    repeating-radial-gradient(circle, transparent 0 2.5px, rgb(0 0 0 / 0.022) 2.5px 3px),
+    var(--center-color);
+  box-shadow:
+    0 1px 0 var(--edge-light),
+    0 6px 14px -6px rgb(0 0 0 / 0.22),
+    inset 0 1px 0 var(--edge-light);
+  transition:
+    border-color 120ms,
+    box-shadow 160ms,
+    transform 260ms var(--spring-snap);
+}
+
+/* Hovering the knob (close / go back) presses it in slightly. */
+.menu-node.active.hovered > .dial-body::after {
+  border-color: var(--accent-color);
+  transform: translate(-50%, -50%) scale(0.97);
+  box-shadow:
+    0 0 0 3px color-mix(in oklab, var(--accent-color) 18%, transparent),
+    inset 0 2px 5px rgb(0 0 0 / 0.10);
+}
+
+#kando-menu.hidden .menu-node.active > .dial-body {
+  transform: scale(0.96);
+}
+
+/* Needle: the knob turns with the pointer, continuously. --------------------------------- */
+
+.menu-node.active > .dial-needle {
+  z-index: 1;
+  opacity: 1;
+  width: var(--knob);
+  height: var(--knob);
+  left: calc(var(--knob) / -2);
+  top: calc(var(--knob) / -2);
+  transform: rotate(var(--pointer-angle));
+  transition: transform 110ms ease-out;
+  animation: fade-in 300ms ease-out 200ms backwards;
+}
+
+.menu-node.active > .dial-needle::before {
+  content: '';
+  position: absolute;
+  left: calc(50% - 1.5px);
+  top: 7px;
+  width: 3px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--tick-color);
+  transition: background-color 120ms, height 200ms var(--spring-snap);
+}
+
+.menu-node.active:has(> .child.hovered) > .dial-needle::before,
+.menu-node.parent.hovered > .menu-node.active > .dial-needle::before {
+  background: var(--accent-color);
+  height: 13px;
+}
+
+/* Detent arc: snaps to the hovered item, on a spring. ----------------------------------- */
+
+.menu-node.active > .dial-mark {
+  z-index: 0;
+  width: calc(2 * var(--rim));
+  height: calc(2 * var(--rim));
+  left: calc(-1 * var(--rim));
+  top: calc(-1 * var(--rim));
+  transform: rotate(var(--hover-angle));
+  transition:
+    transform 420ms var(--spring-soft),
+    opacity 120ms;
+}
+
+.menu-node.active:has(> .child.hovered) > .dial-mark,
+.menu-node.parent.hovered > .menu-node.active > .dial-mark {
+  opacity: 1;
+}
+
+/* A real circle border (anti-aliased at any DPI) clipped to 26deg by a feathered conic
+   mask; two round caps cover the clipped ends. */
+.menu-node.active > .dial-mark::before {
+  content: '';
+  position: absolute;
+  inset: 7.5px;
+  border-radius: 50%;
+  border: 4px solid var(--accent-color);
+  mask: conic-gradient(from -13.4deg, transparent 0deg, #000 0.8deg 26deg, transparent 26.8deg);
+}
+
+.menu-node.active > .dial-mark::after {
+  content: '';
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent-color);
+  left: calc(50% - var(--rail-r) * sin(13deg) - 2px);
+  top: calc(50% - var(--rail-r) * cos(13deg) - 2px);
+  box-shadow: calc(2 * var(--rail-r) * sin(13deg)) 0 0 0 var(--accent-color);
+}
+
+/* Direction ticks: one per child, brighter as the pointer gets close. */
+.menu-node.child > .dial-mark {
+  width: 2px;
+  height: 7px;
+  top: -3.5px;
+  left: -1px;
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--tick-color), var(--icon-color) calc(var(--prox) * 45%));
+  opacity: 1;
+  transform:
+    translate(
+      calc((var(--ring-rim) - 9.5px - var(--dist)) * var(--dir-x)),
+      calc((var(--ring-rim) - 9.5px - var(--dist)) * var(--dir-y))
+    )
+    rotate(var(--angle, 0deg))
+    scaleY(calc(1 + var(--prox) * 0.5));
+  transition: transform 340ms var(--spring-soft), opacity 100ms;
+  animation: tick-in 380ms var(--spring-pop) calc(70ms + var(--angle) / 360deg * 200ms) backwards;
+}
+
+.menu-node.child.hovered > .dial-mark {
+  opacity: 0;
+}
+
+/* Lit sector: the hovered item's wedge glows faintly between knob and rail. ------------- */
+
+.menu-node.child > .dial-sector,
+.menu-node.active > .dial-sector {
+  --gap: 0.8deg;
+  width: calc(2 * var(--ring-rim));
+  height: calc(2 * var(--ring-rim));
+  left: calc(-1 * var(--ring-rim));
+  top: calc(-1 * var(--ring-rim));
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in oklab, var(--accent-color) 17%, transparent) calc(var(--knob) / 2),
+    color-mix(in oklab, var(--accent-color) 4%, transparent) calc(var(--ring-rim) - 16px)
+  );
+  mask-image:
+    radial-gradient(
+      circle,
+      transparent calc(var(--knob) / 2 + 5px),
+      #000 calc(var(--knob) / 2 + 6px) calc(var(--ring-rim) - 15px),
+      transparent calc(var(--ring-rim) - 14px)
+    ),
+    conic-gradient(
+      from calc(var(--from) + var(--gap)),
+      transparent 0deg,
+      #000 0.6deg calc(var(--to) - var(--from) - 2 * var(--gap) - 0.6deg),
+      transparent calc(var(--to) - var(--from) - 2 * var(--gap))
+    );
+  mask-composite: intersect;
+  transition: opacity 200ms ease-out;
+}
+
+/* A child's layer lives at the child's position, so it is moved back to the dial center
+   with the same transform and spring as the child itself. */
+.menu-node.child > .dial-sector {
+  --from: var(--start-angle);
+  --to: var(--end-angle);
+  transform: translate(calc(-1 * var(--dist) * var(--dir-x)), calc(-1 * var(--dist) * var(--dir-y)));
+  transition:
+    transform 340ms var(--spring-soft),
+    opacity 200ms ease-out;
+}
+
+.menu-node.active > .dial-sector {
+  --from: var(--parent-start-angle, 0deg);
+  --to: calc(var(--from) + mod(calc(var(--parent-end-angle, 0deg) - var(--from) + 360deg), 360deg));
+  --ring-rim: var(--rim);
+}
+
+.menu-node.child.hovered:not(.dragged) > .dial-sector,
+.menu-node.parent.hovered > .menu-node.active > .dial-sector {
+  opacity: 1;
+  transition-duration: 340ms, 90ms;
+}
+
+/* Back tab: a lug that slides out from behind the dial, towards the parent. ----------- */
+
+/* The layer is a zero-size pivot at the dial center, turned towards the middle of the
+   parent's wedge (computed so that wedges crossing 0deg work too). The tab and its arrow
+   are drawn at the rim, below the dial body, so the dial casts its shadow onto the tab. */
+.menu-node.active:not(.type-root) > .dial-back {
+  --p-start: var(--parent-start-angle, 0deg);
+  --p-width: mod(calc(var(--parent-end-angle, 0deg) - var(--p-start) + 360deg), 360deg);
+  --mid: calc(var(--p-start) + var(--p-width) / 2);
+  --tab-out: 24px;
+  z-index: -2;
+  opacity: 1;
+  width: 0;
+  height: 0;
+  left: 0;
+  top: 0;
+  transform: rotate(var(--mid));
+}
+
+.menu-node.active:not(.type-root) > .dial-back::before,
+.menu-node.active:not(.type-root) > .dial-back::after {
+  content: '';
+  position: absolute;
+  transition:
+    transform 420ms var(--spring-pop),
+    background-color 140ms,
+    border-color 140ms,
+    box-shadow 200ms;
+  animation: tab-out 560ms var(--spring-pop) 170ms backwards;
+}
+
+/* The tab itself. */
+.menu-node.active:not(.type-root) > .dial-back::before {
+  width: 48px;
+  height: calc(var(--tab-out) + 22px);
+  left: -24px;
+  top: calc(-1 * var(--rim) - var(--tab-out));
+  border-radius: 24px 24px 12px 12px;
+  background:
+    linear-gradient(to bottom, color-mix(in oklab, var(--edge-light) 35%, transparent), transparent 60%),
+    var(--body-color);
+  border: 1px solid var(--edge-color);
+  box-shadow:
+    0 8px 18px -6px rgb(0 0 0 / 0.35),
+    inset 0 1px 0 var(--edge-light);
+}
+
+/* Its arrow, pointing to the parent. */
+.menu-node.active:not(.type-root) > .dial-back::after {
+  width: 16px;
+  height: 16px;
+  left: -8px;
+  top: calc(-1 * var(--rim) - var(--tab-out) / 2 - 9px);
+  background: var(--accent-color);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V6M6.5 11.5 12 6l5.5 5.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+@keyframes tab-out {
+  from { transform: translateY(calc(var(--tab-out) + 4px)); }
+  to   { transform: translateY(0); }
+}
+
+/* Hovering the parent's direction pulls the tab further out and fills it. */
+.menu-node.parent.hovered > .menu-node.active > .dial-back::before {
+  transform: translateY(-7px);
+  background: var(--accent-color);
+  border-color: var(--accent-color);
+  box-shadow:
+    0 10px 22px -6px color-mix(in oklab, var(--accent-color) 70%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 0.25);
+}
+
+.menu-node.parent.hovered > .menu-node.active > .dial-back::after {
+  transform: translateY(-10px);
+  background: var(--on-accent);
+}
+
+.menu-node.parent.hovered.clicked > .menu-node.active > .dial-back::before {
+  transform: translateY(-2px) scaleX(0.92);
+  transition-duration: 90ms;
+}
+
+.menu-node.parent.hovered.clicked > .menu-node.active > .dial-back::after {
+  transform: translateY(-4px);
+  transition-duration: 90ms;
+}
+
+/* Icons --------------------------------------------------------------------------------- */
+
+.menu-node > .dial-icon {
+  z-index: 1;
+  width: 38px;
+  height: 38px;
+  top: -27px;
+  left: -19px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  color: var(--icon-color);
+  transition:
+    background-color 120ms,
+    color 120ms,
+    box-shadow 160ms,
+    transform 360ms var(--spring-pop),
+    opacity 120ms;
+}
+
+.menu-node > .dial-icon > .icon-container {
+  width: 62% !important;
+  height: 62% !important;
+  margin: 0;
+  color: inherit;
+}
+
+.menu-node.child > .dial-icon {
+  opacity: 1;
+  transform: scale(calc(1 + var(--prox) * 0.06));
+  animation: item-in 460ms var(--spring-pop) calc(30ms + var(--angle) / 360deg * 160ms) backwards;
+}
+
+.menu-node.child.hovered > .dial-icon {
+  background: var(--accent-color);
+  color: var(--on-accent);
+  transform: translateY(-2px) scale(1.12);
+  box-shadow: 0 6px 14px -4px color-mix(in oklab, var(--accent-color) 60%, transparent);
+}
+
+.menu-node.child.hovered.clicked > .dial-icon {
+  transform: scale(0.9);
+  transition-duration: 120ms, 120ms, 160ms, 90ms, 120ms;
+}
+
+/* Click ripple. */
+.menu-node.child.clicked > .dial-icon::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 2px solid var(--accent-color);
+  animation: ripple 420ms ease-out forwards;
+}
+
+/* Center icon: shown until a child is hovered, then Kando's center text takes over. */
+.menu-node.active > .dial-icon {
+  top: -19px;
+  opacity: 1;
+  animation: item-in 480ms var(--spring-pop) 80ms backwards;
+}
+
+.menu-node.active:has(> .child.hovered) > .dial-icon {
+  opacity: 0;
+  transform: scale(0.6);
+}
+
+.menu-node.active.hovered.clicked > .dial-icon {
+  transform: scale(0.88);
+}
+
+/* Ancestors leave a breadcrumb: a small dot, hidden whenever it sits under the dial. */
+.menu-node.parent > .dial-icon {
+  opacity: 1;
+  z-index: auto;
+  width: 9px;
+  height: 9px;
+  top: -4.5px;
+  left: -4.5px;
+  border-radius: 50%;
+  background: var(--tick-color);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--tick-color) 25%, transparent);
+}
+
+.menu-node.parent > .dial-icon > .icon-container {
+  display: none;
+}
+
+/* Labels -------------------------------------------------------------------------------- */
+
+.menu-node > .dial-label {
+  z-index: 1;
+  width: 92px;
+  left: -46px;
+  top: 16px;
+  color: var(--label-color);
+  text-align: center;
+  font: 500 11px/15px 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  letter-spacing: -0.1px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition: color 120ms, transform 360ms var(--spring-soft);
+}
+
+.menu-node.child > .dial-label {
+  opacity: 1;
+  animation: label-in 380ms var(--spring-soft) calc(90ms + var(--angle) / 360deg * 160ms) backwards;
+}
+
+.menu-node.child.hovered > .dial-label {
+  color: var(--active-text);
+  font-weight: 650;
+  transform: translateY(2px);
+}
+
+.menu-node.child.type-submenu > .dial-label::after {
+  content: ' \203A';
+  color: var(--tick-color);
+}
+
+.menu-node.child.type-submenu.hovered > .dial-label::after {
+  color: var(--accent-color);
+}
+
+/* Quick-select key ---------------------------------------------------------------------- */
+
+.menu-node > .dial-key {
+  z-index: 3;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  left: 12px;
+  top: -35px;
+  border-radius: 5px;
+  background: var(--body-color);
+  border: 1px solid var(--rail-color);
+  color: var(--label-color);
+  font: 650 9px/13px 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  text-align: center;
+  text-transform: uppercase;
+  transition: opacity 120ms, transform 360ms var(--spring-pop);
+}
+
+.menu-node.child:not(.dragged) > .dial-key {
+  opacity: 1;
+  animation: fade-in 260ms ease-out 260ms backwards;
+}
+
+.menu-node.child.hovered > .dial-key {
+  border-color: var(--accent-color);
+  color: var(--accent-color);
+  transform: translate(3px, -3px);
+}
+
+/* Connector: a dotted trail back to the previous dial. ---------------------------------- */
+
+.menu-node > .connector {
+  height: 2px;
+  top: -1px;
+  background: radial-gradient(circle, var(--tick-color) 0.9px, transparent 1.3px) repeat-x left center / 7px 2px;
+  transition: width 340ms var(--spring-soft), transform 340ms var(--spring-soft);
+}
+
+/* Center text --------------------------------------------------------------------------- */
+
+.center-text {
+  /* Above the active dial, which is its own stacking context. */
+  z-index: 10;
+  pointer-events: none;
+  color: var(--active-text);
+  font: 650 15px/19px 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  letter-spacing: -0.4px;
+  text-align: center;
+  animation: fade-in 140ms ease-out;
+}
+
+/* Motion is not tied to prefers-reduced-motion on purpose: Windows turns that on with its
+   global "Animation effects" switch. Kando's own "Menu animations" setting disables every
+   transition and animation of this theme (via #kando-menu.no-transitions). */

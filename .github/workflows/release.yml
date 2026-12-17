@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2026 dolutattoo <https://github.com/dolutattoo>
+# SPDX-License-Identifier: CC0-1.0
+
+# Pushing a tag (e.g. v2.0) publishes dial.zip, ready to unzip into Kando's menu-themes folder.
+name: Release
+
+on:
+  push:
+    tags: ["**"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zip theme
+        run: zip -r dial.zip dial
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dial.zip
+          name: Dial ${{ github.ref_name }}

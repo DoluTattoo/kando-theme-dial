@@ -1,0 +1,54 @@
+// SPDX-FileCopyrightText: 2026 dolutattoo <https://github.com/dolutattoo>
+// SPDX-License-Identifier: CC0-1.0
+//
+// Dial — a rotary command instrument for Kando.
+//
+// One machined dial. The knob in the middle turns with your pointer, an accent arc
+// snaps to the item under it like a detent, the hovered sector lights up, and nearby
+// items lean towards the pointer. Everything moves on real damped springs (CSS linear()).
+{
+  name: 'Dial',
+  author: 'dolutattoo',
+  license: 'CC0-1.0',
+  themeVersion: '2.0',
+  description: 'A tactile rotary dial: analog knob, snapping detent arc, magnetic items and spring physics.',
+
+  engineVersion: 1,
+
+  // Outer rim of the largest dial (168px ring + 56px rim) plus the back tab.
+  maxMenuRadius: 262,
+
+  // Fits inside the knob.
+  centerTextWrapWidth: 96,
+
+  drawChildrenBelow: false,
+  drawCenterText: true,
+  drawSelectionWedges: false,
+  drawWedgeSeparators: false,
+
+  colors: {
+    'body-color': '#F1F0EA',
+    'center-color': '#E7E6DF',
+    'edge-color': '#C5C4BB',
+    'edge-light': '#FFFFFF',
+    'rail-color': '#D6D5CD',
+    'tick-color': '#A9A89D',
+    'icon-color': '#272C2A',
+    'label-color': '#626660',
+    'active-text': '#151917',
+    'accent-color': '#F05A32',
+    'on-accent': '#FFFFFF',
+  },
+
+  // Stacking is handled with z-index in theme.css, the order here does not matter.
+  layers: [
+    { class: 'dial-body', content: 'none' },
+    { class: 'dial-sector', content: 'none' },
+    { class: 'dial-mark', content: 'none' },
+    { class: 'dial-needle', content: 'none' },
+    { class: 'dial-back', content: 'none' },
+    { class: 'dial-icon', content: 'icon' },
+    { class: 'dial-label', content: 'name' },
+    { class: 'dial-key', content: 'quick-select-key' },
+  ],
+}

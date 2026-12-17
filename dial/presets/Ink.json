@@ -1,0 +1,15 @@
+{
+  "colors": {
+    "body-color": "#E8EAEF",
+    "center-color": "#DDE1EA",
+    "edge-color": "#BBC2D0",
+    "edge-light": "#FFFFFF",
+    "rail-color": "#C8CDD8",
+    "tick-color": "#939CAB",
+    "icon-color": "#252D40",
+    "label-color": "#505B70",
+    "active-text": "#131C2E",
+    "accent-color": "#3558C9",
+    "on-accent": "#FFFFFF"
+  }
+}
